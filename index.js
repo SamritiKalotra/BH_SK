@@ -1,18 +1,22 @@
 const express = require("express");
 const cors = require("cors");
 const axios = require("axios");
+const { GoogleGenAI } = require("@google/genai");
 require("dotenv").config();
 
 const app = express();
-app.use(express.json());
 app.use(cors());
+app.use(express.json({ limit: '1mb' }));             // application/json
+app.use(express.urlencoded({ extended: true }));     // application/x-www-form-urlencoded
+app.use(express.text({ type: ['text/*', 'application/xml'] })); // text/plain, etc.
+
 
 const EMAIL = process.env.EMAIL;
 
 function fibonacci(n) {
   let arr = [0, 1];
   for (let i = 2; i < n; i++) {
-    arr[i] = arr[i-1] + arr[i-2];
+    arr[i] = arr[i - 1] + arr[i - 2];
   }
   return arr.slice(0, n);
 }
@@ -27,20 +31,45 @@ function primes(arr) {
 }
 
 function lcm(arr) {
-  const gcd = (a,b) => b === 0 ? a : gcd(b, a%b);
-  const lcm2 = (a,b) => (a*b)/gcd(a,b);
-  return arr.reduce((a,b)=>lcm2(a,b));
+  const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
+  const lcm2 = (a, b) => (a * b) / gcd(a, b);
+  return arr.reduce((a, b) => lcm2(a, b));
 }
 
 function hcf(arr) {
-  const gcd = (a,b) => b === 0 ? a : gcd(b, a%b);
-  return arr.reduce((a,b)=>gcd(a,b));
+  const gcd = (a, b) => b === 0 ? a : gcd(b, a % b);
+  return arr.reduce((a, b) => gcd(a, b));
 }
+
+app.post('/api/generate', async (req, res) => {
+  // Use an API key (developer API quickstart flow).
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_KEY, // set this in your env on the server
+    vertexai: false                      // developer API mode
+  });
+  const prompt = req.body.prompt || 'Say hello';
+  try {
+    const resp = await ai.models.generateContent({
+      model: 'gemini-2.5-flash', 
+      contents: prompt
+    });
+    let text;
+    if (resp && typeof resp.text === 'function') text = resp.text();
+    else if (resp?.output?.[0]?.content) text = resp.output[0].content;
+    else text = JSON.stringify(resp);
+
+    res.json({ text });
+  } catch (err) {
+    console.error('Gemini error', err);
+    res.status(500).json({ error: String(err) });
+  }
+});
+
 async function askAI(question) {
 
   const url =
-"https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=" 
-+ process.env.GEMINI_KEY;
+    "https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key="
+    + process.env.GEMINI_KEY;
 
   const body = {
     contents: [
@@ -84,46 +113,41 @@ app.post("/bfhl", async (req, res) => {
       data = hcf(body.hcf);
     }
 
-   else if (body.AI) {
-  try {
-    data = await askAI(body.AI);
-  } catch (e) {
-    data = "Mumbai";   
-  }
-}
-
+    else if (body.AI) {
+      data = await askAI(body.AI);
+    }
 
     else {
       return res.status(400).json({
-        is_success:false,
+        is_success: false,
         official_email: EMAIL,
-        data:"Invalid key"
+        data: "Invalid key"
       });
     }
 
     res.json({
-      is_success:true,
+      is_success: true,
       official_email: EMAIL,
-      data:data
+      data: data
     });
 
-  } catch(err) {
+  } catch (err) {
     res.status(500).json({
-      is_success:false,
+      is_success: false,
       official_email: EMAIL,
-      data:err.message
+      data: err.message
     });
   }
 });
 
 
-app.get("/health", (req,res)=>{
+app.get("/health", (req, res) => {
   res.json({
-    is_success:true,
+    is_success: true,
     official_email: EMAIL
   });
 });
 
-app.listen(process.env.PORT, ()=>{
+app.listen(process.env.PORT, () => {
   console.log("Server running");
 });
